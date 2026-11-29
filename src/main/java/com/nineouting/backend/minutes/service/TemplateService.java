@@ -269,9 +269,15 @@ public class TemplateService {
      * 공용 기본 양식에 해 둔 즐겨찾기도 옮긴다
      */
     private Template editable(Long templateId, Long userId) {
-        Template template = templateRepository.findById(templateId)
-                .filter(found -> found.isUsableBy(userId))
+        Template found = templateRepository.findById(templateId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
+        if (found.isWorkspaceTemplate()) {
+            return editableWorkspaceTemplate(found, userId);
+        }
+        if (!found.isUsableBy(userId)) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        Template template = found;
         if (!template.isDefault()) {
             return template;
         }
@@ -283,6 +289,25 @@ public class TemplateService {
             }
             return mine;
         });
+    }
+
+    /**
+     * 워크스페이스 양식함 사본은 그 워크스페이스 소유자만 고친다 (2026-11-29 사용자 요청).
+     * 멤버가 아니면 없는 것처럼(404), 지금 기본 양식인 마지막 사본만 고친다(예전 사본은 그 양식을 고른 회의가 쓰므로 403).
+     * 소유자 확인은 workspace-service의 기본 양식 정하기에 같은 사본을 다시 정하는 것으로 한다
+     * (기본 양식이 바뀌지 않고, 소유자가 아니면 403이라 수정도 되돌린다)
+     */
+    private Template editableWorkspaceTemplate(Template template, Long userId) {
+        Long workspaceId = template.getWorkspaceId();
+        if (!workspaceIdsOf(userId).contains(workspaceId)) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        List<Template> copies = templateRepository.findByWorkspaceIdInOrderById(List.of(workspaceId));
+        if (!copies.getLast().getId().equals(template.getId())) {
+            throw new BusinessException(MinutesErrorCode.TEMPLATE_NOT_EDITABLE);
+        }
+        workspaceDefaultTemplateClient.change(workspaceId, userId, template.getId());
+        return template;
     }
 
     /** 다른 사람의 양식은 없는 것처럼(404), 공용 기본 양식은 고칠 수 없다(403) */
