@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -57,9 +58,29 @@ class WorkspaceTemplateTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.template.name").value("주간 회의록"))
                 .andExpect(jsonPath("$.data.template.items[0].settings.recordType").value("TABLE"));
 
-        // 사본은 아무도 고치지 않는다
-        call(owner, put("/api/minutes-templates/" + copy), "{\"name\":\"바꿈\",\"items\":[{\"title\":\"요약\"}]}")
+        // 사본은 워크스페이스 소유자만 고친다 (2026-11-29). 소유자 확인은 같은 사본을 기본 양식으로 다시 정하는 것
+        call(owner, put("/api/minutes-templates/" + copy), "{\"name\":\"팀 회의록\",\"items\":[{\"title\":\"요약\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("팀 회의록"));
+        verify(workspaceDefaultTemplateClient, times(2)).change(workspaceId, owner, copy);
+        willThrow(new BusinessException(CommonErrorCode.FORBIDDEN))
+                .given(workspaceDefaultTemplateClient).change(workspaceId, member, copy);
+        call(member, put("/api/minutes-templates/" + copy), "{\"name\":\"멤버가 바꿈\",\"items\":[{\"title\":\"요약\"}]}")
+                .andExpect(status().isForbidden());
+        call(member, get("/api/minutes-templates"), null)
+                .andExpect(jsonPath("$.data[?(@.templateId == %d)].name".formatted(copy), hasItem("팀 회의록")));
+        // 다른 워크스페이스 사람에게는 없는 양식
+        call(outsider, put("/api/minutes-templates/" + copy), "{\"name\":\"x\",\"items\":[{\"title\":\"요약\"}]}")
                 .andExpect(status().isNotFound());
+
+        // 새 기본 양식을 정하면 예전 사본은 고칠 수 없다 (그 양식을 고른 회의가 쓴다)
+        Long another = id(call(owner, post("/api/minutes-templates"), "{\"name\":\"새 양식\",\"items\":[{\"title\":\"요약\"}]}"),
+                "$.data.templateId");
+        Long next = id(call(owner, put(path), "{\"templateId\":%d}".formatted(another)), "$.data.templateId");
+        call(owner, put("/api/minutes-templates/" + copy), "{\"name\":\"x\",\"items\":[{\"title\":\"요약\"}]}")
+                .andExpect(status().isForbidden());
+        call(owner, put("/api/minutes-templates/" + next), "{\"name\":\"y\",\"items\":[{\"title\":\"요약\"}]}")
+                .andExpect(status().isOk());
     }
 
     @Test
