@@ -33,6 +33,8 @@ class DraftTest extends ApiTestSupport {
     /** false면 ai-service가 초안 기능을 켜지 않은 것처럼 404로 답한다 */
     private static final AtomicBoolean DRAFT_ENABLED = new AtomicBoolean(true);
     private static final List<String> REQUEST_ID_HEADERS = new CopyOnWriteArrayList<>();
+    /** meeting-service가 받은 받아쓰기 교정: "주소 본문" */
+    private static final List<String> TERM_CORRECTIONS = new CopyOnWriteArrayList<>();
 
     static {
         try {
@@ -364,6 +366,27 @@ class DraftTest extends ApiTestSupport {
         return JsonPath.read(awaitDraftRequest(), "$.requestId");
     }
 
+    @Test
+    void AI가_고친_받아쓰기는_저장이_끝난_뒤_meeting_service_용어로_넘긴다() throws Exception {
+        call(writer, put("/api/minutes/" + minutesId + "/template"), "{\"templateId\":" + DEFAULT_TEMPLATE_ID + "}");
+        String requestId = JsonPath.read(awaitDraftRequest(), "$.requestId");
+
+        callback("""
+                {"requestId":"%s","status":"SUCCEEDED","sections":[],
+                 "corrections":[{"heard":"테로폰","fixed":"Terraform"},{"heard":"","fixed":"빈 값"},{"heard":"엘렘"}]}"""
+                .formatted(requestId));
+
+        String path = "/internal/meetings/" + meetingId + "/term-corrections ";
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (TERM_CORRECTIONS.stream().noneMatch(sent -> sent.startsWith(path)) && System.nanoTime() < deadline) {
+            Thread.sleep(100);
+        }
+        String sent = TERM_CORRECTIONS.stream().filter(body -> body.startsWith(path)).findFirst()
+                .orElseThrow(() -> new AssertionError("meeting-service에 받아쓰기 교정을 넘기지 않았습니다"));
+        assertThat(sent.substring(path.length())).isEqualTo("{\"corrections\":[{\"heard\":\"테로폰\",\"fixed\":\"Terraform\"}]}");
+        awaitDraftStatus("SUCCEEDED");
+    }
+
     private void awaitDraftStatus(String expected) throws Exception {
         long deadline = System.nanoTime() + 10_000_000_000L;
         String actual = null;
@@ -429,6 +452,11 @@ class DraftTest extends ApiTestSupport {
                      "summary":{"agendas":[{"agendaId":101,"status":"DECIDED","statusReason":{"text":"30일","evidenceSeqs":[1]},
                        "summary":[],"opinions":[],"todos":[]}]},
                      "transcripts":[{"seq":1,"text":"테라폼으로 올리죠","lowConfidence":false}]}}""".formatted(meetingId, SOURCE_READY.get()));
+            return;
+        }
+        if (path.endsWith("/term-corrections")) {
+            TERM_CORRECTIONS.add(path + " " + body);
+            respond(exchange, 204, "");
             return;
         }
         if (path.equals("/internal/minutes/drafts")) {
