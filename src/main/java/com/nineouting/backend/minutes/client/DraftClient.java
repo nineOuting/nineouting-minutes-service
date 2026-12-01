@@ -59,4 +59,17 @@ public class DraftClient {
             return Result.UNAVAILABLE;
         }
     }
+
+    /**
+     * REQ-227 AI 초안이 고친 받아쓰기를 meeting-service의 STT 용어로 넘긴다 ({corrections:[{heard, fixed}]}).
+     * 용어 몇 개가 빠질 뿐 회의록에는 영향이 없어 실패해도 기록만 남긴다
+     */
+    public void sendTermCorrections(Long meetingId, JsonNode body) {
+        try {
+            meetingService.post().uri("/internal/meetings/{meetingId}/term-corrections", meetingId)
+                    .contentType(MediaType.APPLICATION_JSON).body(body).retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            log.warn("meeting-service에 받아쓰기 교정을 넘기지 못했습니다 (meetingId={}): {}", meetingId, e.toString());
+        }
+    }
 }

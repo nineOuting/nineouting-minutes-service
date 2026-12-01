@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -60,6 +61,10 @@ import tools.jackson.databind.node.ObjectNode;
 @RequiredArgsConstructor
 public class DraftService {
 
+    /** meeting-service 용어 API의 한도 (TermCorrectionsRequest) */
+    private static final int MAX_CORRECTIONS = 200;
+    private static final int MAX_CORRECTION_LENGTH = 100;
+
     /** 표 칸 저장 형식의 열 구분 (MinutesExportService와 같음) */
     private static final String CELL_SEPARATOR = "	";
     /** 한 번에 확인하는 요약 기다리는 회의록 수 */
@@ -78,6 +83,7 @@ public class DraftService {
     private final DraftProperties properties;
     private final UserClient userClient;
     private final JsonMapper jsonMapper;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     /** 작성자가 요청 (처음이든 다시든). 작성 중, 양식을 고른 뒤 */
@@ -250,6 +256,37 @@ public class DraftService {
             apply(minutes, body);
         }
         minutes.draftSucceeded();
+        ObjectNode corrections = termCorrections(body.path("corrections"));
+        if (corrections != null) {
+            events.publishEvent(new CorrectionsReceived(minutes.getMeetingId(), corrections));
+        }
+    }
+
+    /** REQ-227 AI 초안이 고친 받아쓰기 (draft-result의 corrections). 회의록 저장이 끝난 뒤 meeting-service로 넘긴다 */
+    public record CorrectionsReceived(Long meetingId, ObjectNode body) {
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onCorrectionsReceived(CorrectionsReceived event) {
+        draftClient.sendTermCorrections(event.meetingId(), event.body());
+    }
+
+    /**
+     * meeting-service가 받는 형식({corrections:[{heard, fixed}]})으로 옮긴다. 글자가 아니거나 비었거나 너무 긴 항목은
+     * 하나 때문에 전부 거절되지 않게 뺀다. 넘길 것이 없으면 null
+     */
+    private ObjectNode termCorrections(JsonNode corrections) {
+        ObjectNode body = jsonMapper.createObjectNode();
+        ArrayNode list = body.putArray("corrections");
+        for (JsonNode correction : corrections) {
+            String heard = correction.path("heard").asString("").strip();
+            String fixed = correction.path("fixed").asString("").strip();
+            if (!heard.isEmpty() && !fixed.isEmpty() && heard.length() <= MAX_CORRECTION_LENGTH
+                    && fixed.length() <= MAX_CORRECTION_LENGTH && list.size() < MAX_CORRECTIONS) {
+                list.addObject().put("heard", heard).put("fixed", fixed);
+            }
+        }
+        return list.isEmpty() ? null : body;
     }
 
     /**
