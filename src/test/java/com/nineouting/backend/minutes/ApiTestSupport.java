@@ -76,7 +76,7 @@ public abstract class ApiTestSupport {
     @MockitoBean
     protected WorkspaceClient workspaceClient;
 
-    /** REQ-213 기본 양식 지정 (workspace-service 소유자 확인). 기본은 통과, 시험마다 막을 수 있다 */
+    /** REQ-220 기본 양식 지정 (workspace-service 소유자 확인). 기본은 통과, 시험마다 막을 수 있다 */
     @MockitoBean
     protected WorkspaceDefaultTemplateClient workspaceDefaultTemplateClient;
 

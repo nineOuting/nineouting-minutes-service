@@ -19,7 +19,7 @@ import com.nineouting.backend.common.web.error.CommonErrorCode;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 
-/** REQ-213 워크스페이스 양식함: 소유자가 정한 양식을 워크스페이스 사본으로 만들어 기본 양식으로 쓴다 (2026-11-25) */
+/** REQ-220 워크스페이스 양식함: 소유자가 정한 양식을 워크스페이스 사본으로 만들어 기본 양식으로 쓴다 (2026-11-25) */
 class WorkspaceTemplateTest extends ApiTestSupport {
 
     @Test

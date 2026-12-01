@@ -60,7 +60,7 @@ public class TemplateService {
     private final WorkspaceDefaultTemplateClient workspaceDefaultTemplateClient;
     private final Clock clock;
 
-    /** 기본 양식이 먼저, 그다음 내 양식, 그다음 내 워크스페이스에 공유된 양식 (REQ-199), 워크스페이스 양식함 사본 (REQ-213) */
+    /** 기본 양식이 먼저, 그다음 내 양식, 그다음 내 워크스페이스에 공유된 양식 (REQ-199), 워크스페이스 양식함 사본 (REQ-220) */
     // 트랜잭션을 두지 않는다. 조회마다 연결을 잡았다 바로 돌려줘서, 다른 서비스를 기다리는 동안 연결을 쥐지 않는다
     // (NOT_SUPPORTED는 첫 조회의 연결을 메서드 끝까지 쥔다. 2026-11-26 부하 시험, RemoteCallConnectionTest)
     public List<TemplateResponse> list(Long userId) {
@@ -78,7 +78,7 @@ public class TemplateService {
                 .distinct()
                 .toList());
         templates.addAll(templateRepository.findAllById(sharedIds));
-        // REQ-213 워크스페이스마다 마지막 사본(지금 기본 양식)만. 예전 사본은 그 양식을 골라 둔 회의가 쓰도록 남겨 둔다
+        // REQ-220 워크스페이스마다 마지막 사본(지금 기본 양식)만. 예전 사본은 그 양식을 골라 둔 회의가 쓰도록 남겨 둔다
         Map<Long, Template> latestCopies = new LinkedHashMap<>();
         templateRepository.findByWorkspaceIdInOrderById(workspaceIds)
                 .forEach(copy -> latestCopies.put(copy.getWorkspaceId(), copy));
@@ -207,7 +207,7 @@ public class TemplateService {
     }
 
     /**
-     * REQ-213 워크스페이스 기본 양식 정하기: 고른 양식(공용 기본, 내 양식)을 워크스페이스 사본으로 만들고 그 사본을 기본 양식으로 정한다.
+     * REQ-220 워크스페이스 기본 양식 정하기: 고른 양식(공용 기본, 내 양식)을 워크스페이스 사본으로 만들고 그 사본을 기본 양식으로 정한다.
      * 소유자 확인은 workspace-service가 한다 (아니면 403이고 사본도 되돌린다). 이미 이 워크스페이스 사본이면 다시 복사하지 않는다
      */
     @Transactional
