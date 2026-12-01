@@ -272,8 +272,9 @@ public class DraftService {
     }
 
     /**
-     * meeting-service가 받는 형식({corrections:[{heard, fixed}]})으로 옮긴다. 글자가 아니거나 비었거나 너무 긴 항목은
-     * 하나 때문에 전부 거절되지 않게 뺀다. 넘길 것이 없으면 null
+     * meeting-service가 받는 형식({corrections:[{heard, fixed, reading}]})으로 옮긴다. 글자가 아니거나 비었거나 너무 긴 항목은
+     * 하나 때문에 전부 거절되지 않게 뺀다. reading(영어 표기의 한글 읽는 소리, SCRUM-475)은 있을 때만 넘기고, 비었거나
+     * 너무 길면 그 칸만 뺀다. 넘길 것이 없으면 null
      */
     private ObjectNode termCorrections(JsonNode corrections) {
         ObjectNode body = jsonMapper.createObjectNode();
@@ -283,7 +284,11 @@ public class DraftService {
             String fixed = correction.path("fixed").asString("").strip();
             if (!heard.isEmpty() && !fixed.isEmpty() && heard.length() <= MAX_CORRECTION_LENGTH
                     && fixed.length() <= MAX_CORRECTION_LENGTH && list.size() < MAX_CORRECTIONS) {
-                list.addObject().put("heard", heard).put("fixed", fixed);
+                ObjectNode item = list.addObject().put("heard", heard).put("fixed", fixed);
+                String reading = correction.path("reading").asString("").strip();
+                if (!reading.isEmpty() && reading.length() <= MAX_CORRECTION_LENGTH) {
+                    item.put("reading", reading);
+                }
             }
         }
         return list.isEmpty() ? null : body;

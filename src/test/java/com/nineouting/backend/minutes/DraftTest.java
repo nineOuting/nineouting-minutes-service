@@ -373,7 +373,8 @@ class DraftTest extends ApiTestSupport {
 
         callback("""
                 {"requestId":"%s","status":"SUCCEEDED","sections":[],
-                 "corrections":[{"heard":"테로폰","fixed":"Terraform"},{"heard":"","fixed":"빈 값"},{"heard":"엘렘"}]}"""
+                 "corrections":[{"heard":"테로폰","fixed":"Terraform","reading":"테라폼","guessed":false},
+                                {"heard":"엘렘","fixed":"LLM","reading":null},{"heard":"","fixed":"빈 값"},{"heard":"엘렘"}]}"""
                 .formatted(requestId));
 
         String path = "/internal/meetings/" + meetingId + "/term-corrections ";
@@ -383,7 +384,8 @@ class DraftTest extends ApiTestSupport {
         }
         String sent = TERM_CORRECTIONS.stream().filter(body -> body.startsWith(path)).findFirst()
                 .orElseThrow(() -> new AssertionError("meeting-service에 받아쓰기 교정을 넘기지 않았습니다"));
-        assertThat(sent.substring(path.length())).isEqualTo("{\"corrections\":[{\"heard\":\"테로폰\",\"fixed\":\"Terraform\"}]}");
+        assertThat(sent.substring(path.length())).isEqualTo("{\"corrections\":[{\"heard\":\"테로폰\",\"fixed\":\"Terraform\","
+                + "\"reading\":\"테라폼\"},{\"heard\":\"엘렘\",\"fixed\":\"LLM\"}]}");
         awaitDraftStatus("SUCCEEDED");
     }
 
