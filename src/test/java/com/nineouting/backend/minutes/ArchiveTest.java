@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 아카이브 검색·필터·즐겨찾기·최근 본 회의록 (REQ-053~056, 146), 홈 검토 대기·최근 확정·작성 중 (REQ-021~023, 026~027, 142) */
+/** 아카이브 검색·필터·즐겨찾기·최근 본 회의록 (REQ-053~055, 056 레거시, 159), 홈 검토 대기·최근 확정·작성 중 (REQ-021~023, 026~027 레거시, 149~150) */
 class ArchiveTest extends ApiTestSupport {
 
     private Long writer;
@@ -130,6 +130,9 @@ class ArchiveTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.totalCount").value(3));
         call(writer, get(url).param("sort", "OLDEST"), null)
                 .andExpect(jsonPath("$.data.items[*].minutesId", contains(first.intValue(), second.intValue(), third.intValue())));
+        // REQ-167 회의명순: 기획 < 디자인 < 온라인
+        call(writer, get(url).param("sort", "TITLE"), null)
+                .andExpect(jsonPath("$.data.items[*].minutesId", contains(first.intValue(), second.intValue(), third.intValue())));
         // 장소는 고른 것 중 하나와 같아야 한다
         call(writer, get(url).param("location", "회의실 A", "회의실 B"), null)
                 .andExpect(jsonPath("$.data.items[*].minutesId", contains(second.intValue(), first.intValue())));
@@ -143,6 +146,16 @@ class ArchiveTest extends ApiTestSupport {
         call(folderMember, get(url), null)
                 .andExpect(jsonPath("$.data.items[*].minutesId", contains(third.intValue(), first.intValue())));
         call(newId(), get(url), null).andExpect(jsonPath("$.data.totalCount").value(0));
+        // 폴더 탭: 고른 폴더만, 들어갈 수 없는 폴더면 빈 목록
+        call(writer, get(url).param("folderId", planning.toString()), null)
+                .andExpect(jsonPath("$.data.items[*].minutesId", contains(third.intValue(), first.intValue())));
+        call(folderMember, get(url).param("folderId", design.toString()), null)
+                .andExpect(jsonPath("$.data.totalCount").value(0));
+        call(writer, get(url + "/folder-counts"), null)
+                .andExpect(jsonPath("$.data[?(@.folderId == " + planning + ")].minutesCount", contains(2)))
+                .andExpect(jsonPath("$.data[?(@.folderId == " + design + ")].minutesCount", contains(1)))
+                .andExpect(jsonPath("$.data.length()").value(2));
+        call(folderMember, get(url + "/folder-counts"), null).andExpect(jsonPath("$.data.length()").value(1));
 
         call(writer, get(url + "/locations"), null)
                 .andExpect(jsonPath("$.data[*]", contains("회의실 A", "회의실 B")));
@@ -168,7 +181,8 @@ class ArchiveTest extends ApiTestSupport {
         call(folderMember, post("/api/minutes/" + first + "/view"), null).andExpect(status().isOk());
         call(folderMember, get(url).param("size", "1"), null)
                 .andExpect(jsonPath("$.data[*].minutesId", contains(first.intValue())))
-                .andExpect(jsonPath("$.data[0].title").value("첫 회의"));
+                .andExpect(jsonPath("$.data[0].title").value("첫 회의"))
+                .andExpect(jsonPath("$.data[0].folderName").value("기획"));
         call(writer, get(url), null).andExpect(jsonPath("$.data.length()").value(0));
         call(newId(), post("/api/minutes/" + first + "/view"), null).andExpect(status().isForbidden());
     }

@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nineouting.backend.common.event.meeting.MeetingFinished;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** 회의록 양식 관리 (REQ-119~121) */
@@ -21,7 +23,8 @@ class TemplateTest extends ApiTestSupport {
 
         Long templateId = id(call(me, post("/api/minutes-templates"), "{\"name\":\"짧은 양식\",\"items\":[{\"title\":\"요약\"},{\"title\":\"할 일\"}]}")
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.isDefault").value(false)), "$.data.templateId");
+                .andExpect(jsonPath("$.data.isDefault").value(false))
+                .andExpect(jsonPath("$.data.updatedAt").isNotEmpty()), "$.data.templateId");
 
         call(me, get("/api/minutes-templates"), null)
                 .andExpect(jsonPath("$.data[*].name", contains("기본 양식", "짧은 양식")))
@@ -34,14 +37,49 @@ class TemplateTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.items[*].title", contains("할 일", "요약", "메모")));
         call(other, put("/api/minutes-templates/" + templateId), "{\"name\":\"남의 것\",\"items\":[{\"title\":\"x\"}]}")
                 .andExpect(status().isNotFound());
-        call(me, put("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID), "{\"name\":\"기본\",\"items\":[{\"title\":\"x\"}]}")
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("TEMPLATE_NOT_EDITABLE"));
         call(me, post("/api/minutes-templates"), "{\"name\":\"\",\"items\":[]}")
                 .andExpect(status().isBadRequest());
 
         call(me, delete("/api/minutes-templates/" + templateId), null).andExpect(status().isOk());
         call(me, get("/api/minutes-templates"), null).andExpect(jsonPath("$.data.length()").value(1));
+    }
+
+    @Test
+    void 기본_양식을_고치면_내_기본_양식이_생기고_다른_사람의_기본_양식은_그대로다() throws Exception {
+        Long me = newId();
+        Long other = newId();
+        call(me, put("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID + "/favorite"), null).andExpect(status().isOk());
+        Long mine = id(call(me, post("/api/minutes-templates"), "{\"name\":\"짧은 양식\",\"items\":[{\"title\":\"요약\"}]}"),
+                "$.data.templateId");
+
+        Long myDefault = id(call(me, put("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID),
+                "{\"name\":\"내 기본\",\"items\":[{\"title\":\"메모\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isDefault").value(true))
+                .andExpect(jsonPath("$.data.favorite").value(true)), "$.data.templateId");
+
+        // 공용 기본 양식 자리를 내 기본 양식이 대신한다
+        call(me, get("/api/minutes-templates"), null)
+                .andExpect(jsonPath("$.data[*].templateId", contains(myDefault.intValue(), mine.intValue())))
+                .andExpect(jsonPath("$.data[0].isDefault").value(true))
+                .andExpect(jsonPath("$.data[0].items[*].title", contains("메모")));
+        call(other, get("/api/minutes-templates"), null)
+                .andExpect(jsonPath("$.data[*].templateId", contains((int) DEFAULT_TEMPLATE_ID)))
+                .andExpect(jsonPath("$.data[0].name").value("기본 양식"));
+
+        // 다시 고치면 같은 내 기본 양식을 고친다 (공용 기본 양식 번호로 보내도 같다)
+        call(me, put("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID), "{\"name\":\"내 기본 2\",\"items\":[{\"title\":\"할 일\"}]}")
+                .andExpect(jsonPath("$.data.templateId").value(myDefault));
+        call(me, put("/api/minutes-templates/" + myDefault), "{\"name\":\"내 기본 3\",\"items\":[{\"title\":\"할 일\"}]}")
+                .andExpect(jsonPath("$.data.templateId").value(myDefault));
+        call(me, get("/api/minutes-templates"), null).andExpect(jsonPath("$.data.length()").value(2));
+
+        // 기본 양식은 지울 수 없다
+        call(me, delete("/api/minutes-templates/" + myDefault), null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TEMPLATE_DEFAULT_NOT_DELETABLE"));
+        call(me, delete("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID), null)
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -58,7 +96,10 @@ class TemplateTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.items[1].description").value("")), "$.data.templateId");
 
         call(me, get("/api/minutes-templates"), null)
-                .andExpect(jsonPath("$.data[0].items[0].description").value("각 안건에 대한 논의 내용을 정리할 수 있어요."))
+                .andExpect(jsonPath("$.data[0].items[0].description").value("안건마다 논의 내용을 표로 정리해요. 열은 No, 안건, 논의 내용, 비고예요."))
+                // 기본 양식 칸의 기록 방식 (V13, 디자인 Version02)
+                .andExpect(jsonPath("$.data[0].items[*].settings.recordType", contains("TABLE", "LIST", "LIST", "CHECKLIST")))
+                .andExpect(jsonPath("$.data[0].items[0].settings.table.cols").value(4))
                 .andExpect(jsonPath("$.data[1].templateId").value(templateId))
                 .andExpect(jsonPath("$.data[1].items[0].settings.titleSize").value(18))
                 .andExpect(jsonPath("$.data[1].items[1].settings.table.cols").value(3))
@@ -76,6 +117,58 @@ class TemplateTest extends ApiTestSupport {
 
         call(writer, put("/api/minutes/" + minutesId + "/template"), "{\"templateId\":%d}".formatted(templateId))
                 .andExpect(jsonPath("$.data.sections[*].title", contains("요약", "할 일")));
+    }
+
+    @Test
+    void 양식을_즐겨찾기하면_내_목록에만_표시된다() throws Exception {
+        Long me = newId();
+        Long other = newId();
+        Long mine = id(call(me, post("/api/minutes-templates"), "{\"name\":\"짧은 양식\",\"items\":[{\"title\":\"요약\"}]}"),
+                "$.data.templateId");
+
+        // REQ-123 기본 양식도, 내 양식도 즐겨찾기한다. 여러 번 해도 같다
+        call(me, put("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID + "/favorite"), null).andExpect(status().isOk());
+        call(me, put("/api/minutes-templates/" + mine + "/favorite"), null).andExpect(status().isOk());
+        call(me, put("/api/minutes-templates/" + mine + "/favorite"), null).andExpect(status().isOk());
+        call(me, get("/api/minutes-templates"), null)
+                .andExpect(jsonPath("$.data[*].favorite", contains(true, true)));
+        call(other, get("/api/minutes-templates"), null).andExpect(jsonPath("$.data[0].favorite").value(false));
+        // 남의 개인 양식은 없는 것처럼
+        call(other, put("/api/minutes-templates/" + mine + "/favorite"), null).andExpect(status().isNotFound());
+
+        call(me, delete("/api/minutes-templates/" + DEFAULT_TEMPLATE_ID + "/favorite"), null).andExpect(status().isOk());
+        call(me, get("/api/minutes-templates"), null)
+                .andExpect(jsonPath("$.data[*].favorite", contains(false, true)));
+        // 즐겨찾기한 양식도 지울 수 있다
+        call(me, delete("/api/minutes-templates/" + mine), null).andExpect(status().isOk());
+    }
+
+    @Test
+    void 대기_화면에서_고른_양식으로_회의록을_만든다() throws Exception {
+        Long writer = newId();
+        Long attendee = newId();
+        Long folderId = folder(newId(), "기획", writer, attendee);
+        Long mine = id(call(writer, post("/api/minutes-templates"), "{\"name\":\"짧은 양식\",\"items\":[{\"title\":\"요약\"},{\"title\":\"할 일\"}]}"),
+                "$.data.templateId");
+        Long othersTemplate = id(call(attendee, post("/api/minutes-templates"), "{\"name\":\"남의 양식\",\"items\":[{\"title\":\"x\"}]}"),
+                "$.data.templateId");
+        LocalDateTime startAt = LocalDateTime.of(2026, 10, 20, 10, 0);
+
+        // REQ-123 작성자가 쓸 수 있는 양식이면 그 양식의 칸으로 만든다
+        Long meetingId = newId();
+        minutesService.createFromMeeting(new MeetingFinished(meetingId, workspaceOf(folderId), folderId, "회의", startAt, "",
+                writer, List.of(writer, attendee), mine));
+        call(writer, get("/api/meetings/" + meetingId + "/minutes"), null)
+                .andExpect(jsonPath("$.data.templateId").value(mine))
+                .andExpect(jsonPath("$.data.sections[*].title", contains("요약", "할 일")));
+
+        // 다른 참석자의 개인 양식은 작성자가 쓸 수 없어 양식 없이 만든다 (작성 화면에서 고른다)
+        Long another = newId();
+        minutesService.createFromMeeting(new MeetingFinished(another, workspaceOf(folderId), folderId, "회의", startAt, "",
+                writer, List.of(writer, attendee), othersTemplate));
+        call(writer, get("/api/meetings/" + another + "/minutes"), null)
+                .andExpect(jsonPath("$.data.templateId").isEmpty())
+                .andExpect(jsonPath("$.data.sections.length()").value(0));
     }
 
     @Test

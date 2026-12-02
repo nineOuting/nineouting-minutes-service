@@ -56,6 +56,20 @@ class MinutesEditTest extends ApiTestSupport {
     }
 
     @Test
+    void 탈퇴하면_내가_작성자인_회의록만_모두_지워진다() throws Exception {
+        Long mine = finishMeeting(newId(), folderId, "내 회의", START, writer, writer, attendee);
+        writeContent(mine, writer, "내용");
+        Long othersMeeting = newId();
+        Long others = finishMeeting(othersMeeting, folderId, "다른 사람 회의", START, attendee, attendee, writer);
+
+        call(writer, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/minutes/mine"), null)
+                .andExpect(status().isOk());
+
+        call(attendee, get("/api/minutes/" + mine), null).andExpect(status().isNotFound());
+        call(attendee, get("/api/minutes/" + others), null).andExpect(status().isOk());
+    }
+
+    @Test
     void 같은_회의의_마무리를_두_번_받아도_회의록은_하나다() throws Exception {
         Long meetingId = newId();
         Long first = finishMeeting(meetingId, folderId, "회의", START, writer, writer);
@@ -102,16 +116,19 @@ class MinutesEditTest extends ApiTestSupport {
     }
 
     @Test
-    void 검토_중에는_양식을_바꿀_수_없다() throws Exception {
+    void 공유한_뒤에도_작성자는_양식을_바꿀_수_있다() throws Exception {
         Long minutesId = finishMeeting(newId(), folderId, "회의", START, writer, writer, attendee);
         writeContent(minutesId, writer, "내용");
         call(writer, post("/api/minutes/" + minutesId + "/review-request"), null).andExpect(status().isOk());
 
+        // QA 63 검토 중, 확정 뒤에도 바꾼다. 상태는 그대로다
         call(writer, put("/api/minutes/" + minutesId + "/template"), "{\"templateId\":1}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MINUTES_NOT_WRITING"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVIEWING"));
+        call(attendee, put("/api/minutes/" + minutesId + "/template"), "{\"templateId\":1}")
+                .andExpect(jsonPath("$.code").value("NOT_MINUTES_WRITER"));
         call(writer, put("/api/minutes/" + minutesId + "/template"), "{\"templateId\":999999}")
-                .andExpect(status().isConflict());
+                .andExpect(status().isNotFound());
     }
 
 

@@ -13,6 +13,7 @@ import com.nineouting.backend.common.client.FolderAccess;
 import com.nineouting.backend.common.client.UserClient;
 import com.nineouting.backend.common.client.UserSummary;
 import com.nineouting.backend.common.client.WorkspaceClient;
+import com.nineouting.backend.minutes.client.WorkspaceDefaultTemplateClient;
 import com.nineouting.backend.common.event.meeting.MeetingFinished;
 import com.nineouting.backend.common.outbox.OutboxEventRepository;
 import com.nineouting.backend.common.web.error.BusinessException;
@@ -75,6 +76,10 @@ public abstract class ApiTestSupport {
     @MockitoBean
     protected WorkspaceClient workspaceClient;
 
+    /** REQ-213 기본 양식 지정 (workspace-service 소유자 확인). 기본은 통과, 시험마다 막을 수 있다 */
+    @MockitoBean
+    protected WorkspaceDefaultTemplateClient workspaceDefaultTemplateClient;
+
     @BeforeEach
     void fakeOtherServices() {
         given(userClient.findUsers(anyCollection())).willAnswer(invocation -> {
@@ -131,7 +136,7 @@ public abstract class ApiTestSupport {
     protected Long finishMeetingAt(Long meetingId, Long folderId, String title, LocalDateTime startAt, String location,
                                    Long writerId, Long... attendees) throws Exception {
         minutesService.createFromMeeting(new MeetingFinished(meetingId, workspaceOf(folderId), folderId, title, startAt,
-                location, writerId, List.of(attendees)));
+                location, writerId, List.of(attendees), null));
         return id(call(writerId, get("/api/meetings/" + meetingId + "/minutes"), null), "$.data.minutesId");
     }
 
@@ -171,7 +176,7 @@ public abstract class ApiTestSupport {
         return ((Number) JsonPath.read(result.andReturn().getResponse().getContentAsString(), path)).longValue();
     }
 
-    private static Long workspaceOf(Long folderId) {
+    protected static Long workspaceOf(Long folderId) {
         return requireFolder(folderId).workspaceId();
     }
 

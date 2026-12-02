@@ -10,6 +10,7 @@ import com.nineouting.backend.common.web.error.CommonErrorCode;
 import com.nineouting.backend.minutes.domain.Minutes;
 import com.nineouting.backend.minutes.domain.MinutesAttendee;
 import com.nineouting.backend.minutes.domain.MinutesMark;
+import com.nineouting.backend.minutes.config.RichTextProperties;
 import com.nineouting.backend.minutes.domain.MinutesRevision;
 import com.nineouting.backend.minutes.domain.MinutesSection;
 import com.nineouting.backend.minutes.domain.MinutesStatus;
@@ -32,6 +33,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +67,15 @@ public class MinutesService {
     private final JsonMapper jsonMapper;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final RichTextProperties richText;
+    private final TemplateService templateService;
+    private final MinutesPurger minutesPurger;
 
-    /** 회의 마무리(REQ-098)를 받아 작성 중인 회의록을 만든다. 같은 회의는 한 번만 만든다. */
+    /**
+     * 회의 마무리(REQ-098)를 받아 작성 중인 회의록을 만든다. 같은 회의는 한 번만 만든다.
+     * 대기 화면에서 고른 양식(REQ-123)이 있으면 그 양식으로 만든다. 작성자가 쓸 수 없는 양식(다른 사람의 개인 양식,
+     * 그사이 지운 양식)이면 양식 없이 만들고 작성자가 작성 화면에서 고른다.
+     */
     @Transactional
     public void createFromMeeting(MeetingFinished event) {
         if (minutesRepository.existsByMeetingId(event.meetingId())) {
@@ -77,6 +86,19 @@ public class MinutesService {
         Set<Long> attendees = new LinkedHashSet<>(event.attendeeUserIds());
         attendees.add(event.writerUserId());
         attendees.forEach(userId -> attendeeRepository.save(new MinutesAttendee(minutes.getId(), userId)));
+        if (event.templateId() != null) {
+            templateRepository.findById(event.templateId())
+                    .filter(template -> templateService.isUsableIn(template, event.writerUserId(), event.workspaceId()))
+                    .ifPresent(template -> applyTemplate(minutes, template, event.writerUserId()));
+        }
+    }
+
+    /** REQ-207 탈퇴: 내가 작성자인 회의록을 모두 영구 삭제한다 (되돌릴 수 없다) */
+    @Transactional
+    public int purgeWrittenBy(Long userId) {
+        List<Long> ids = minutesRepository.findByWriterUserId(userId).stream().map(Minutes::getId).toList();
+        minutesPurger.purge(ids);
+        return ids.size();
     }
 
     /** 회의에서 회의록으로 이동 (REQ-020). 회의 마무리 이벤트를 아직 처리하지 않았으면 "준비 중" */
@@ -84,6 +106,9 @@ public class MinutesService {
     public MinutesDetailResponse getByMeeting(Long meetingId, Long userId) {
         Minutes minutes = minutesRepository.findByMeetingId(meetingId)
                 .orElseThrow(() -> new BusinessException(MinutesErrorCode.MINUTES_NOT_READY));
+        if (minutes.isTrashed()) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
         access.requireViewable(minutes, userId);
         return detail(minutes, userId);
     }
@@ -96,21 +121,29 @@ public class MinutesService {
     }
 
     /**
-     * REQ-140 양식 변경 (REQ-100에서 이어짐). 작성자, 작성 중에만. 칸을 양식 항목대로 다시 만들고,
+     * REQ-140 양식 변경 (REQ-100에서 이어짐). 작성자만. 칸을 양식 항목대로 다시 만들고,
      * 제목이 같은 칸은 쓰던 내용을 옮긴다 (나머지는 비운다).
+     * 검토 중, 확정 뒤에도 바꿀 수 있다 (QA 63, 2026-11-24). 이때는 AI 다시 배치를 하지 않는다 (DraftService는 작성 중일 때만)
      */
     @Transactional
     public MinutesDetailResponse selectTemplate(Long minutesId, Long userId, Long templateId) {
         Minutes minutes = access.requireForUpdate(minutesId);
         access.requireWriter(minutes, userId);
-        if (!minutes.is(MinutesStatus.WRITING)) {
-            throw new BusinessException(MinutesErrorCode.MINUTES_NOT_WRITING);
-        }
         Template template = templateRepository.findById(templateId)
-                .filter(found -> found.isUsableBy(userId))
+                .filter(found -> templateService.isUsableIn(found, userId, minutes.getWorkspaceId()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
+        applyTemplate(minutes, template, userId);
+        return detail(minutes, userId);
+    }
 
+    /**
+     * 칸을 양식 항목대로 다시 만든다. 제목이 같은 칸은 쓰던 내용을 옮긴다. 처음 고르면 AI 초안을 요청한다 (REQ-101).
+     * 양식을 바꾸면 바꾸기 전 칸을 넘겨 AI 다시 배치를 요청한다 (DraftService, ai-service 명세 8장)
+     */
+    private void applyTemplate(Minutes minutes, Template template, Long userId) {
+        Long minutesId = minutes.getId();
         List<MinutesSection> previous = sectionRepository.findByMinutesIdOrderByPosition(minutesId);
+        List<DraftLines.Section> before = minutes.getTemplateId() == null ? List.of() : snapshot(minutes.getTemplateId(), previous);
         Map<String, String> contents = new HashMap<>();
         previous.forEach(section -> contents.putIfAbsent(section.getTitle(), section.getContent()));
         sectionRepository.deleteAll(previous);
@@ -124,8 +157,22 @@ public class MinutesService {
         if (firstTemplate) {
             // 양식을 처음 고르면 저장이 끝난 뒤 AI 초안을 요청한다 (REQ-101, DraftService)
             events.publishEvent(new TemplateSelected(minutesId));
+        } else {
+            events.publishEvent(new TemplateChanged(minutesId, before));
         }
-        return detail(minutes, userId);
+    }
+
+    /** 바꾸기 전 칸의 글과, 표 칸인지 (바꾸기 전 양식의 기록 방식) */
+    private List<DraftLines.Section> snapshot(Long templateId, List<MinutesSection> sections) {
+        Set<String> tables = new HashSet<>();
+        for (TemplateItem item : templateItemRepository.findByTemplateIdOrderByPosition(templateId)) {
+            if ("TABLE".equals(jsonMapper.readTree(item.getSettings()).path("recordType").asString(""))) {
+                tables.add(item.getTitle());
+            }
+        }
+        return sections.stream()
+                .map(section -> new DraftLines.Section(section.getTitle(), section.getContent(), tables.contains(section.getTitle())))
+                .toList();
     }
 
     /**
@@ -145,11 +192,12 @@ public class MinutesService {
         List<MinutesSection> sections = new ArrayList<>();
         for (int position = 0; position < requests.size(); position++) {
             SectionRequest request = requests.get(position);
+            String rich = richText.enabled() ? RichText.sanitize(request.richContent()) : null;
             MinutesSection section = request.sectionId() == null ? null : existing.remove(request.sectionId());
             if (section == null) {
-                section = sectionRepository.save(new MinutesSection(minutesId, position, request.title(), request.content()));
+                section = sectionRepository.save(new MinutesSection(minutesId, position, request.title(), request.content(), rich));
             } else {
-                section.change(position, request.title(), request.content());
+                section.change(position, request.title(), request.content(), rich);
             }
             sections.add(section);
         }
@@ -188,10 +236,12 @@ public class MinutesService {
                 PersonResponse.of(minutes.getWriterUserId(), users.get(minutes.getWriterUserId())),
                 attendeeIds.stream().map(id -> PersonResponse.of(id, users.get(id))).toList(),
                 minutes.getTemplateId(), minutes.getContentVersion(), minutes.getReviewRound(),
-                sectionRepository.findByMinutesIdOrderByPosition(minutes.getId()).stream().map(SectionResponse::from).toList(),
+                sectionRepository.findByMinutesIdOrderByPosition(minutes.getId()).stream()
+                        .map(section -> SectionResponse.from(section, richText.enabled())).toList(),
                 mark.map(MinutesMark::isFavorite).orElse(false),
                 mark.map(MinutesMark::isImportant).orElse(false),
-                minutes.getConfirmedAt(), minutes.getConfirmedByUserId(), minutes.getDraftStatus(), minutes.getDraftError());
+                minutes.getConfirmedAt(), minutes.getConfirmedByUserId(), minutes.getDraftStatus(), minutes.getDraftError(),
+                richText.enabled(), templateService.snapshot(minutes.getTemplateId()));
     }
 
     /** AI 초안으로 빈 칸을 채웠다 (DraftService). 작성자가 고친 것처럼 저장 기록을 남긴다 */
@@ -201,6 +251,10 @@ public class MinutesService {
 
     /** 회의록의 양식을 처음 골랐다 */
     public record TemplateSelected(Long minutesId) {
+    }
+
+    /** 회의록의 양식을 바꿨다. before: 바꾸기 전 칸 */
+    public record TemplateChanged(Long minutesId, List<DraftLines.Section> before) {
     }
 
     /** REQ-111. 확정된 회의록을 고치면 참석자에게 알린다 (notification이 고친 사람은 뺀다) */
