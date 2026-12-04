@@ -16,7 +16,7 @@ public interface TemplateRepository extends JpaRepository<Template, Long> {
             + " order by t.ownerUserId nulls first, t.id")
     List<Template> findUsableBy(Long userId);
 
-    /** REQ-213 워크스페이스 양식함 사본 (만든 순). 화면에는 워크스페이스마다 마지막 사본(지금 기본 양식)만 보인다 */
+    /** REQ-220 워크스페이스 양식함 사본 (만든 순). 화면에는 워크스페이스마다 마지막 사본(지금 기본 양식)만 보인다 */
     List<Template> findByWorkspaceIdInOrderById(Collection<Long> workspaceIds);
 
     Optional<Template> findByOwnerUserIdAndPersonalDefaultTrue(Long ownerUserId);

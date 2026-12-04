@@ -20,7 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
-/** REQ-213 workspace-service에 워크스페이스 기본 양식 정하기 호출 */
+/** REQ-220 workspace-service에 워크스페이스 기본 양식 정하기 호출 */
 class WorkspaceDefaultTemplateClientTest {
 
     private static final String URL = "http://workspace/internal/workspaces/7/default-template";
