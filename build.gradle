@@ -55,7 +55,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.flywaydb:flyway-database-postgresql'
     // REQ-137 회의록 PDF 다운로드
-    implementation 'com.github.librepdf:openpdf:2.0.3'
+    implementation 'com.github.librepdf:openpdf:3.0.6'
     implementation 'org.jsoup:jsoup:1.24.1'  // 회의록 칸 서식 정리, PDF 서식 (REQ-194)
     runtimeOnly 'org.postgresql:postgresql'
 
