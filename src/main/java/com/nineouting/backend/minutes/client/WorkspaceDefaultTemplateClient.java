@@ -13,7 +13,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * REQ-213 workspace-service에 워크스페이스 기본 양식을 정해 달라고 한다 (/internal, 소유자 확인은 workspace-service가 한다).
+ * REQ-220 workspace-service에 워크스페이스 기본 양식을 정해 달라고 한다 (/internal, 소유자 확인은 workspace-service가 한다).
  * 소유자가 아니면 403을 그대로 돌려주고, 나머지 실패는 잠시 뒤 다시 하라는 오류로 바꾼다
  */
 @Component
