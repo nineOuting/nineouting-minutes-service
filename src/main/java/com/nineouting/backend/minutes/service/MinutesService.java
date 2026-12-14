@@ -257,11 +257,9 @@ public class MinutesService {
     public record TemplateChanged(Long minutesId, List<DraftLines.Section> before) {
     }
 
-    /** REQ-111. 확정된 회의록을 고치면 참석자에게 알린다 (notification이 고친 사람은 뺀다) */
+    /** REQ-111. 확정된 회의록을 고치면 폴더 멤버 모두에게 알린다 (QA 156, notification이 고친 사람은 뺀다) */
     private void notifyEdited(Minutes minutes, Long editorUserId) {
-        List<Long> attendees = attendeeRepository.findByMinutesIdOrderById(minutes.getId()).stream()
-                .map(MinutesAttendee::getUserId)
-                .toList();
+        List<Long> attendees = access.folderMembers(minutes.getFolderId());
         outboxEventWriter.append(MinutesEdited.TOPIC, minutes.getMeetingId().toString(), MinutesEdited.TYPE,
                 new MinutesEdited(minutes.getId(), minutes.getMeetingId(), minutes.getWorkspaceId(), minutes.getFolderId(),
                         minutes.getTitle(), editorUserId, attendees, LocalDateTime.now(clock)));

@@ -172,13 +172,11 @@ public class ReviewService {
         confirm(minutes, userId);
     }
 
-    /** REQ-110 (레거시), 112. 확정하고 참석자 알림·메일·회의 목록 표시용 이벤트를 남긴다 */
+    /** REQ-110 (레거시), 112. 확정하고 폴더 멤버 모두에게 알림·메일, 회의 목록 표시용 이벤트를 남긴다 (QA 156) */
     private void confirm(Minutes minutes, Long confirmedByUserId) {
         LocalDateTime now = LocalDateTime.now(clock);
         minutes.confirm(now, confirmedByUserId);
-        List<Long> attendees = attendeeRepository.findByMinutesIdOrderById(minutes.getId()).stream()
-                .map(MinutesAttendee::getUserId)
-                .toList();
+        List<Long> attendees = access.folderMembers(minutes.getFolderId());
         outboxEventWriter.append(MinutesConfirmed.TOPIC, minutes.getMeetingId().toString(), MinutesConfirmed.TYPE,
                 new MinutesConfirmed(minutes.getId(), minutes.getMeetingId(), minutes.getWorkspaceId(), minutes.getFolderId(),
                         minutes.getTitle(), attendees, now));
