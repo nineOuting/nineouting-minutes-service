@@ -6,6 +6,7 @@ import com.nineouting.backend.common.web.error.CommonErrorCode;
 import com.nineouting.backend.minutes.domain.Minutes;
 import com.nineouting.backend.minutes.error.MinutesErrorCode;
 import com.nineouting.backend.minutes.repository.MinutesRepository;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -47,6 +48,11 @@ public class MinutesAccess {
     /** REQ-053. 회의록이 있는 폴더의 멤버면 상태와 상관없이 볼 수 있다 (2026-10-26 기획서: 확정 전 참석자만 규칙 없앰) */
     public void requireViewable(Minutes minutes, Long userId) {
         requireFolderAccess(minutes.getFolderId(), userId);
+    }
+
+    /** 회의록 작성 완료, 수정 알림을 받을 사람: 회의록이 있는 폴더의 멤버 모두 (QA 156, 회의 초대를 없앰) */
+    public List<Long> folderMembers(Long folderId) {
+        return workspaceClient.folderMembers(folderId).stream().sorted().toList();
     }
 
     public void requireWriter(Minutes minutes, Long userId) {
