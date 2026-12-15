@@ -230,13 +230,15 @@ public class MinutesService {
                 .toList();
         Map<Long, UserSummary> users = userClient.findUsers(attendeeIds, minutes.getWorkspaceId());
         Optional<MinutesMark> mark = markRepository.findByMinutesIdAndUserId(minutes.getId(), viewerId);
+        // QA 154 작성 완료 전에는 작성자만 초안을 본다. 다른 폴더 멤버에게는 내용 없이 상태만 준다 (정리 중 안내)
+        boolean hideSections = minutes.is(MinutesStatus.WRITING) && !minutes.isWriter(viewerId);
         return new MinutesDetailResponse(
                 minutes.getId(), minutes.getMeetingId(), minutes.getWorkspaceId(), minutes.getFolderId(),
                 minutes.getTitle(), minutes.getMeetingStartAt(), minutes.getLocation(), minutes.getStatus(),
                 PersonResponse.of(minutes.getWriterUserId(), users.get(minutes.getWriterUserId())),
                 attendeeIds.stream().map(id -> PersonResponse.of(id, users.get(id))).toList(),
                 minutes.getTemplateId(), minutes.getContentVersion(), minutes.getReviewRound(),
-                sectionRepository.findByMinutesIdOrderByPosition(minutes.getId()).stream()
+                hideSections ? List.of() : sectionRepository.findByMinutesIdOrderByPosition(minutes.getId()).stream()
                         .map(section -> SectionResponse.from(section, richText.enabled())).toList(),
                 mark.map(MinutesMark::isFavorite).orElse(false),
                 mark.map(MinutesMark::isImportant).orElse(false),
