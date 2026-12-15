@@ -80,7 +80,8 @@ class ReviewFlowTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.confirmedByUserId").doesNotExist())
                 .andExpect(jsonPath("$.data.confirmedAt").isNotEmpty());
         assertThat(outboxContains(MinutesConfirmed.TYPE,
-                "\"attendeeUserIds\":[%d,%d,%d]".formatted(writer, first, second))).isTrue();
+                // QA 156 확정 알림은 폴더 멤버 모두에게
+                "\"attendeeUserIds\":[%d,%d,%d,%d]".formatted(writer, first, second, folderMember))).isTrue();
         call(writer, post("/api/minutes/" + minutesId + "/review-request"), null)
                 .andExpect(jsonPath("$.code").value("MINUTES_ALREADY_CONFIRMED"));
     }

@@ -97,6 +97,8 @@ public abstract class ApiTestSupport {
             FakeFolder folder = requireFolder(invocation.getArgument(0));
             return new FolderAccess(folder.id(), folder.workspaceId(), folder.accessors().contains(invocation.<Long>getArgument(1)));
         });
+        given(workspaceClient.folderMembers(anyLong()))
+                .willAnswer(invocation -> Set.copyOf(requireFolder(invocation.getArgument(0)).accessors()));
         given(workspaceClient.accessibleFolders(anyLong())).willAnswer(invocation -> {
             Long userId = invocation.getArgument(0);
             return FOLDERS.values().stream()
