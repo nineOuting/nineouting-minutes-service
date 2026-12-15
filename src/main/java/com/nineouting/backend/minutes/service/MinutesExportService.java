@@ -15,11 +15,14 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfPageEventHelper;
 import com.lowagie.text.pdf.PdfWriter;
+import com.nineouting.backend.common.web.error.BusinessException;
+import com.nineouting.backend.minutes.domain.MinutesStatus;
 import com.nineouting.backend.minutes.domain.TemplateItem;
 import com.nineouting.backend.minutes.dto.ExportFormat;
 import com.nineouting.backend.minutes.dto.MinutesDetailResponse;
 import com.nineouting.backend.minutes.dto.PersonResponse;
 import com.nineouting.backend.minutes.dto.SectionResponse;
+import com.nineouting.backend.minutes.error.MinutesErrorCode;
 import com.nineouting.backend.minutes.repository.TemplateItemRepository;
 import com.nineouting.backend.minutes.repository.TemplateRepository;
 import java.awt.Color;
@@ -77,6 +80,10 @@ public class MinutesExportService {
 
     public ExportFile export(Long minutesId, Long userId, ExportFormat format) {
         MinutesDetailResponse minutes = minutesService.get(minutesId, userId);
+        // QA 154 작성 완료 전에는 작성자만 내려받는다
+        if (minutes.status() == MinutesStatus.WRITING && !Objects.equals(minutes.writer().userId(), userId)) {
+            throw new BusinessException(MinutesErrorCode.NOT_MINUTES_WRITER);
+        }
         String baseName = minutes.title().replaceAll("[\\\\/:*?\"<>|]", "_");
         Style style = style(minutes);
         return format == ExportFormat.PDF

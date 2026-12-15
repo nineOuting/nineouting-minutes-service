@@ -28,6 +28,12 @@ class ExportTest extends ApiTestSupport {
         Long minutesId = finishMeetingAt(newId(), folder(newId(), "기획", writer, folderMember), "배포 회의",
                 LocalDateTime.of(2026, 10, 20, 10, 0), "회의실 A", writer, writer);
         writeContent(minutesId, writer, "배포 일정을 정했다 <API & 웹>");
+        // QA 154 작성 완료 전에는 작성자만 받는다
+        call(folderMember, get("/api/minutes/" + minutesId + "/export"), null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_MINUTES_WRITER"));
+        call(writer, get("/api/minutes/" + minutesId + "/export"), null).andExpect(status().isOk());
+        call(writer, post("/api/minutes/" + minutesId + "/complete"), null).andExpect(status().isOk());
 
         byte[] pdf = call(folderMember, get("/api/minutes/" + minutesId + "/export"), null)
                 .andExpect(status().isOk())
@@ -73,10 +79,11 @@ class ExportTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.sections[0].content").value("배포 일정\n가운데"))
                 .andExpect(jsonPath("$.data.sections[0].richContent")
                         .value("<b>배포</b> 일정<div style=\"text-align: center;\"><i>가운데</i></div>"));
-        call(attendee, get("/api/minutes/" + minutesId), null)
+        // 작성 완료 전에는 작성자만 본다 (QA 154)
+        call(writer, get("/api/minutes/" + minutesId), null)
                 .andExpect(jsonPath("$.data.sections[0].richContent").value(containsString("<b>배포</b>")));
 
-        byte[] pdf = call(attendee, get("/api/minutes/" + minutesId + "/export"), null)
+        byte[] pdf = call(writer, get("/api/minutes/" + minutesId + "/export"), null)
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(pdf, 0, 5, StandardCharsets.ISO_8859_1)).isEqualTo("%PDF-");

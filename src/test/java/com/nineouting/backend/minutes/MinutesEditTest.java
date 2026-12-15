@@ -113,6 +113,13 @@ class MinutesEditTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data[*].version", contains(2, 1)))
                 .andExpect(jsonPath("$.data[0].editor.name").value("user" + writer))
                 .andExpect(jsonPath("$.data[0].afterConfirm").value(false));
+        // QA 154 작성 완료 전에는 작성자만 내용을 본다. 다른 폴더 멤버는 상태만 본다
+        call(attendee, get("/api/minutes/" + minutesId), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("WRITING"))
+                .andExpect(jsonPath("$.data.sections.length()").value(0));
+        call(writer, get("/api/minutes/" + minutesId), null)
+                .andExpect(jsonPath("$.data.sections.length()").value(2));
     }
 
     @Test
